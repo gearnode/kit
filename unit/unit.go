@@ -43,6 +43,7 @@ import (
 	traceSdk "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"sigs.k8s.io/yaml"
 )
 
@@ -75,6 +76,7 @@ type (
 	}
 
 	TracingConfig struct {
+		Enabled       bool    `json:"enabled"`
 		Addr          string  `json:"addr"`
 		MaxBatchSize  int     `json:"max-batch-size"`
 		BatchTimeout  int     `json:"batch-timeout"`
@@ -95,6 +97,7 @@ func NewUnit(main Runnable, name, version, environment string) *Unit {
 				Addr: ":9090",
 			},
 			Tracing: TracingConfig{
+				Enabled:       true,
 				Addr:          ":4317",
 				MaxBatchSize:  1024,
 				BatchTimeout:  10,
@@ -303,6 +306,20 @@ func (u *Unit) runMetricsServer(ctx context.Context, initialized chan<- promethe
 func (u *Unit) runTracingExporter(ctx context.Context, initialized chan<- trace.TracerProvider) error {
 	logger := u.logger.Named("unit.traces")
 	config := u.config.Tracing
+
+	if !config.Enabled {
+		tracerProvider := noop.NewTracerProvider()
+		otel.SetTracerProvider(tracerProvider)
+		otel.SetTextMapPropagator(propagation.TraceContext{})
+
+		initialized <- tracerProvider
+
+		logger.InfoCtx(ctx, "traces exporter disabled")
+
+		<-ctx.Done()
+
+		return nil
+	}
 
 	logger.InfoCtx(ctx, "starting traces exporter", log.String("addr", config.Addr))
 
