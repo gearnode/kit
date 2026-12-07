@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-07
+
 ### Added
 
 - **unit**: `unit.tracing.enabled` controls the trace exporter. Set it to `false` to keep the OTLP exporter from starting. The application receives a no-op tracer provider, and the W3C trace context propagator stays installed so inbound trace ids still reach the logs. The exporter stays on when the key is absent.
