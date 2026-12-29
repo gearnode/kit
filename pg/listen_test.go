@@ -41,31 +41,48 @@ func TestListenReceivesNotification(t *testing.T) {
 			ctx,
 			channel,
 			func(payload string) {
-				received <- payload
-				cancel()
+				select {
+				case received <- payload:
+				default:
+				}
 			},
 		)
 	}()
 
+	gotHello := func() bool {
+		select {
+		case payload := <-received:
+			assert.Equal(t, "hello", payload)
+			return true
+		default:
+			return false
+		}
+	}
+
 	require.Eventually(
 		t,
 		func() bool {
-			err := client.Notify(ctx, channel, "hello")
-			if err != nil {
-				return false
+			if gotHello() {
+				return true
+			}
+
+			if err := client.Notify(ctx, channel, "hello"); err != nil {
+				return gotHello()
 			}
 
 			select {
 			case payload := <-received:
 				assert.Equal(t, "hello", payload)
 				return true
-			case <-time.After(20 * time.Millisecond):
-				return false
+			case <-time.After(100 * time.Millisecond):
+				return gotHello()
 			}
 		},
 		4*time.Second,
 		20*time.Millisecond,
 	)
+
+	cancel()
 
 	select {
 	case err := <-done:
