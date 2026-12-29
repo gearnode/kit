@@ -17,6 +17,7 @@
 package unit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,7 @@ func (u *Unit) Run() error {
 
 func (u *Unit) RunContext(parentCtx context.Context) error {
 	filename := flag.String("cfg-file", "", "the path of the configuration file")
+	cfgStdin := flag.Bool("cfg-stdin", false, "read the configuration from stdin")
 	printCfg := flag.Bool("print-cfg", false, "print the loaded cfg and exit")
 	format := flag.String("format", "json", "log format")
 	help := flag.Bool("help", false, "show this help message")
@@ -132,10 +134,8 @@ func (u *Unit) RunContext(parentCtx context.Context) error {
 		return nil
 	}
 
-	if *filename != "" {
-		if err := u.loadConfigurationFromFile(*filename); err != nil {
-			return fmt.Errorf("cannot load configuration from %q file: %w", *filename, err)
-		}
+	if err := u.loadConfiguration(*filename, *cfgStdin); err != nil {
+		return err
 	}
 
 	if *printCfg {
@@ -405,6 +405,26 @@ func (u *Unit) runTracingExporter(ctx context.Context, initialized chan<- trace.
 	return ctx.Err()
 }
 
+func (u *Unit) loadConfiguration(filename string, fromStdin bool) error {
+	if filename != "" && fromStdin {
+		return fmt.Errorf("cannot use -cfg-file and -cfg-stdin together")
+	}
+
+	if filename != "" {
+		if err := u.loadConfigurationFromFile(filename); err != nil {
+			return fmt.Errorf("cannot load configuration from %q file: %w", filename, err)
+		}
+	}
+
+	if fromStdin {
+		if err := u.loadConfigurationFromStdin(); err != nil {
+			return fmt.Errorf("cannot load configuration from stdin: %w", err)
+		}
+	}
+
+	return nil
+}
+
 func (u *Unit) loadConfigurationFromFile(filename string) error {
 	file, err := os.Open(filename)
 	if err != nil {
@@ -412,18 +432,42 @@ func (u *Unit) loadConfigurationFromFile(filename string) error {
 	}
 	defer func() { _ = file.Close() }()
 
-	blob, err := io.ReadAll(file)
+	return u.loadConfigurationFromReader(file)
+}
+
+func (u *Unit) loadConfigurationFromStdin() error {
+	blob, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return fmt.Errorf("cannot read stdin: %w", err)
+	}
+	defer clear(blob)
+
+	if len(bytes.TrimSpace(blob)) == 0 {
+		return fmt.Errorf("stdin is empty")
+	}
+
+	return u.loadConfigurationFromBytes(blob)
+}
+
+func (u *Unit) loadConfigurationFromReader(r io.Reader) error {
+	blob, err := io.ReadAll(r)
 	if err != nil {
 		return fmt.Errorf("cannot read file: %w", err)
 	}
+	defer clear(blob)
 
-	blob, err = yaml.YAMLToJSON(blob)
+	return u.loadConfigurationFromBytes(blob)
+}
+
+func (u *Unit) loadConfigurationFromBytes(blob []byte) error {
+	jsonBlob, err := yaml.YAMLToJSON(blob)
 	if err != nil {
 		return fmt.Errorf("cannot convert yaml to json: %w", err)
 	}
+	defer clear(jsonBlob)
 
 	config := map[string]any{}
-	if err := json.Unmarshal(blob, &config); err != nil {
+	if err := json.Unmarshal(jsonBlob, &config); err != nil {
 		return fmt.Errorf("cannot decode file: %w", err)
 	}
 
