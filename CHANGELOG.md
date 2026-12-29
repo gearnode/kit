@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
 ### Added
 
 - **unit**: `-cfg-stdin` reads the same YAML/JSON configuration document as `-cfg-file` from standard input. The two flags cannot be used together, and empty stdin is an error. After the document is decoded, the raw bytes are cleared.
